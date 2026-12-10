@@ -10,11 +10,17 @@ viewer recovers the same run from every print style.
 
 | Framework | Versions | Captured | Print styles covered |
 |---|---|---|---|
-| Microsoft AutoGen | `autogen-agentchat 0.7.5`, `autogen-ext 0.7.5`, `autogen-core 0.7.5` | 2026-10-09 | `console`, `task_result`, `stream_reprs` |
+| Microsoft AutoGen | `autogen-agentchat 0.7.5`, `autogen-ext 0.7.5`, `autogen-core 0.7.5` | 2026-12-10 | `console`, `task_result`, `stream_reprs` |
+| Claude Agent SDK | `claude-agent-sdk 0.2.190` | 2026-12-10 | `stream_json`, `sdk_messages` |
 | Claude Agent SDK | `claude-agent-sdk 0.2.165` | 2026-10-09 | `stream_json`, `sdk_messages` |
+| CrewAI | `crewai 1.15.51` | 2026-12-10 | `verbose_plain`, `verbose_ansi` |
 | CrewAI | `crewai 1.15.26` | 2026-10-09 | `verbose_plain`, `verbose_ansi` |
+| Google ADK | `google-adk 2.16.0`, `google-genai 3.9.0` | 2026-12-10 | `print_event`, `repr_event`, `event_json`, `session_events` |
 | Google ADK | `google-adk 2.11.0`, `google-genai 2.29.0` | 2026-10-09 | `print_event`, `repr_event`, `event_json`, `session_events` |
+| LangGraph / Deep Agents | `deepagents 0.7.48`, `langgraph 1.3.1`, `langchain 1.5.3`, `langchain-core 1.9.3` | 2026-12-10 | `values_updates`, `values_only`, `updates_only`, `messages_stream`, `debug_true`, `debug_stream`, `final_state` |
 | LangGraph / Deep Agents | `deepagents 0.7.23`, `langgraph 1.2.14`, `langchain 1.4.4`, `langchain-core 1.6.9` | 2026-10-09 | `values_updates`, `values_only`, `updates_only`, `messages_stream`, `debug_true`, `debug_stream`, `final_state` |
+| OpenAI Agents SDK | `openai-agents 0.27.0`, `openai 3.66.0` | 2026-12-10 | `input_list_repr`, `input_list_json`, `new_items`, `raw_responses`, `stream_events`, `stream_items` |
+| Pydantic AI | `pydantic-ai-slim 2.80.0` | 2026-12-10 | `all_messages_repr`, `messages_per_line`, `all_messages_json` |
 | Pydantic AI | `pydantic-ai-slim 2.54.0` | 2026-10-09 | `all_messages_repr`, `messages_per_line`, `all_messages_json` |
 
 Scale: `tests/scale.js` replicates every capture into files holding 10, 100 and 500 runs and

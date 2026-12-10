@@ -217,6 +217,7 @@ Diagnostics). During parsing, types the parser met but could not interpret are c
 | LangChain classic verbose (ReAct) | `react-console` | full |
 | AutoGen `Console()` | `autogen-console` | full — incl. parallel `FunctionCall`s |
 | Pydantic AI message history | `python-literal` | full — parts split into turns |
+| OpenAI Agents SDK items (`to_input_list()`, `RunItemStreamEvent`, `ModelResponse`) | `python-literal` / `repr-stream` / `json` | full — Responses API items grouped into turns; tokens incl. cached and reasoning from `raw_responses` |
 | LangChain `dumpd()` / `to_json()` (`lc:1`) | `json` | full |
 | `model_dump()` / LangServe / OpenAI chat arrays | `json` | full |
 | Anthropic content blocks | `json` | full |
@@ -249,8 +250,8 @@ needs the tree model in section 8.
 
 ## 6b. What real captures and scale testing found
 
-Six frameworks now have real captures: LangGraph/Deep Agents, Claude Agent SDK, CrewAI,
-AutoGen, Google ADK and Pydantic AI, 24 print styles in total, all driven by scripted fake
+Seven frameworks now have real captures: LangGraph/Deep Agents, Claude Agent SDK, CrewAI,
+AutoGen, Google ADK, Pydantic AI and the OpenAI Agents SDK, 27 print styles in total, all driven by scripted fake
 models (`tools/capture/*.py`). Against the current releases, hand-built fixtures had been wrong in
 five places:
 

@@ -16,8 +16,9 @@ const SIZES = process.argv.includes('--quick') ? [10, 50] : [10, 100, 500];
 const MIN_MB_PER_S = 3;           // floor on a CI runner; typical is far higher
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
-// call_(?!id) so AutoGen's field name call_id= is not mistaken for an id like call_paris
-const IDS = /\b(call_(?!id\b)[a-z]+|msg_\d+|ai-\d+|lc_run--[0-9a-f-]+|session-weather-\d+|01[0-9a-z]{24})\b/g;
+// call_(?!id) so AutoGen's field name call_id= is not mistaken for an id like call_paris;
+// fc_/resp_/msg_ are the OpenAI Agents SDK item, response and message ids
+const IDS = /\b(call_(?!id\b)[a-z]+|fc_call_[a-z]+|resp_\d+|msg_final|msg_\d+|ai-\d+|lc_run--[0-9a-f-]+|session-weather-\d+|01[0-9a-z]{24})\b/g;
 
 // one copy = one more run: fresh ids, and a prompt/answer that differ so id-less turns
 // are not mistaken for repeated snapshots of the same message

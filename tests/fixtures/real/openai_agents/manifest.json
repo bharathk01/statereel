@@ -1,0 +1,62 @@
+{
+  "key": "openai_agents",
+  "framework": "OpenAI Agents SDK",
+  "versions": {
+    "openai-agents": "0.27.0",
+    "openai": "3.66.0"
+  },
+  "python": "3.12.13",
+  "captured_at": "2026-12-10",
+  "generator": "tools/capture/openai_agents_capture.py (scripted Model subclass, no API key)",
+  "fixtures": {
+    "input_list_repr.log": {
+      "adapter": "python-literal",
+      "tool_calls": 2,
+      "paired": 2,
+      "tool_errors": 1,
+      "model_calls": 2,
+      "user_prompt": true
+    },
+    "input_list_json.log": {
+      "adapter": "json",
+      "tool_calls": 2,
+      "paired": 2,
+      "tool_errors": 1,
+      "model_calls": 2,
+      "user_prompt": true
+    },
+    "new_items.log": {
+      "adapter": "repr-stream",
+      "tool_calls": 2,
+      "paired": 2,
+      "tool_errors": 1,
+      "model_calls": 2
+    },
+    "raw_responses.log": {
+      "adapter": "repr-stream",
+      "tool_calls": 2,
+      "paired": 0,
+      "tool_errors": 0,
+      "model_calls": 2,
+      "input_tokens": 1920,
+      "output_tokens": 105
+    },
+    "stream_events.log": {
+      "adapter": "repr-stream",
+      "tool_calls": 2,
+      "paired": 2,
+      "tool_errors": 1,
+      "model_calls": 2,
+      "input_tokens": 1920,
+      "output_tokens": 105
+    },
+    "stream_items.log": {
+      "adapter": "repr-stream",
+      "tool_calls": 2,
+      "paired": 2,
+      "tool_errors": 1,
+      "model_calls": 2
+    }
+  },
+  "note": "new_items and the stream carry no user prompt; to_input_list carries no token usage"
+}

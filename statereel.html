@@ -652,6 +652,8 @@
     .acts{order:4; flex:1 1 100%; margin-left:0; gap:6px; overflow-x:auto; scrollbar-width:none}
     .acts:not(:has(.btn:not([hidden]))){display:none}
     .tabs{overflow-x:auto; scrollbar-width:none; padding:0 6px}
+    .tabs.more{-webkit-mask-image:linear-gradient(to right,#000 82%,transparent); mask-image:linear-gradient(to right,#000 82%,transparent)}   /* hints at tabs past the edge */
+    .kpis > :last-child:nth-child(odd){grid-column:1 / -1}   /* odd tile count on two columns: no empty slot */
     .tab{flex:none; white-space:nowrap; padding:8px 10px 9px}
     .shell{padding:12px 10px 70px}
     .playbar, .toolbar{top:0}
@@ -734,7 +736,7 @@
         <ul class="why-use">
           <li><b>Agent broke?</b> See exactly which step failed, what failed, and what the agent saw just before.</li>
           <li><b>Watching spend?</b> See token usage and cost for each model call and for the whole run.</li>
-          <li><b>Any framework, one view.</b> LangGraph, CrewAI, AutoGen, Claude Agent SDK, Google ADK, Pydantic AI and more.</li>
+          <li><b>Any framework, one view.</b> LangGraph, CrewAI, AutoGen, OpenAI Agents SDK, Claude Agent SDK, Google ADK, Pydantic AI and more.</li>
         </ul>
         <ol class="steps-how">
           <li><b>Copy</b> the state and messages your agent printed while it ran in debug mode.
@@ -766,6 +768,7 @@
             <option value="adk">Google ADK &mdash; Event() reprs</option>
             <option value="react">LangChain &mdash; verbose ReAct chain</option>
             <option value="pydantic">Pydantic AI &mdash; message history</option>
+            <option value="openai">OpenAI Agents SDK &mdash; to_input_list()</option>
           </select>
           <button class="btn" id="btnClear">Clear</button>
           <span class="note">…or drop a file anywhere</span>
@@ -804,7 +807,7 @@
       <div class="panel" id="pTok" style="margin-bottom:14px">
         <div class="phead">
           <h3>Tokens and cost per model call</h3>
-          <span class="sub">enter model prices below to see what this run cost</span>
+          <span class="sub" id="tokHint">enter model prices below to see what this run cost</span>
         </div>
         <div class="pbody">
           <div class="pricing" id="pricing"></div>
@@ -962,6 +965,7 @@
         <tr><td>AutoGen</td><td><code>await Console(team.run_stream(task=...))</code></td><td><code>---------- TextMessage (assistant) ----------</code></td></tr>
         <tr><td>Google ADK</td><td><code>print(event)</code> for each event from <code>runner.run_async(...)</code></td><td><code>... content=Content(parts=[...], role='model') ... author='...'</code></td></tr>
         <tr><td>Pydantic AI</td><td><code>print(result.all_messages())</code></td><td><code>[ModelRequest(parts=[...]), ModelResponse(parts=[...])]</code></td></tr>
+        <tr><td>OpenAI Agents SDK</td><td><code>print(result.to_input_list())</code>, <code>print(event)</code> for each event from <code>Runner.run_streamed(...).stream_events()</code>, or <code>print(r)</code> for each of <code>result.raw_responses</code> (has tokens)</td><td><code>[{'role': 'user', ...}, {'type': 'function_call', 'name': ...}, {'type': 'function_call_output', ...}]</code></td></tr>
         <tr><td>Anything else</td><td>print the message history as JSON</td><td><code>[{"role":"user","content":"..."}, {"role":"assistant", ...}]</code></td></tr>
         </tbody>
         </table>
@@ -1314,6 +1318,7 @@ function readUsage(obj, meta){
   var outTok = num(pick(u, 'output_tokens', 'completion_tokens', 'response_tokens', 'candidates_token_count', 'outputTokens', 'completionTokens'));
   var cache  = num(pick(det, 'cache_read'));
   if(cache === undefined) cache = num(pick(u.prompt_tokens_details || {}, 'cached_tokens'));     // OpenAI
+  if(cache === undefined) cache = num(pick(u.input_tokens_details || {}, 'cached_tokens'));      // OpenAI Responses / Agents SDK
   if(cache === undefined) cache = num(pick(u, 'cache_read_input_tokens', 'cached_tokens', 'cached_content_token_count', 'cacheReadInputTokens'));
   // Anthropic / Claude SDK count cache reads and cache writes OUTSIDE input_tokens, while
   // LangChain, OpenAI and Google count them inside. Normalise to "input includes cached".
@@ -1321,6 +1326,7 @@ function readUsage(obj, meta){
     inTok = (inTok || 0) + (num(u.cache_read_input_tokens) || 0) + (num(u.cache_creation_input_tokens) || 0);
   }
   var reason = num(pick(outDet, 'reasoning'));
+  if(reason === undefined) reason = num(pick(u.output_tokens_details || u.completion_tokens_details || {}, 'reasoning_tokens'));
   if(reason === undefined) reason = num(pick(u, 'reasoning_tokens', 'thoughts_token_count'));
   if(inTok === undefined && outTok === undefined) return null;
   return {
@@ -1403,6 +1409,7 @@ function detectError(msg){
   var c = msg.content || '';
   if(msg.status === 'error') return true;
   if(/^\s*(error|exception|traceback)\b/i.test(c)) return true;
+  if(/^\s*an error occurred while running the tool\b/i.test(c)) return true;   // OpenAI Agents SDK default
   if(/"error"\s*:/.test(c.slice(0, 400))) return true;
   return false;
 }
@@ -1431,7 +1438,14 @@ function absorbParts(parts, msg, out, ctx){
     var t = String(b.__type || b.type || (b.part_kind ? String(b.part_kind).replace(/-/g, '') + 'part' : '')).toLowerCase();
 
     // ---- plain text ----
+    if(t === 'refusal' || t === 'responseoutputrefusal'){
+      var rf = asText(pick(b, 'refusal', 'text'));
+      if(rf) msg.content += (msg.content ? '\n' : '') + rf;
+      return;
+    }
     if(t === 'textblock' || t === 'textpart' || t === 'textcontent' || t === 'text' ||
+       t === 'output_text' || t === 'input_text' || t === 'summary_text' ||
+       t === 'responseoutputtext' || t === 'responseinputtext' ||
        (!t && b.text !== undefined && b.toolUse === undefined && b.toolResult === undefined)){
       var tx = asText(pick(b, 'text', 'content'));
       if(tx) msg.content += (msg.content ? '\n' : '') + tx;
@@ -1843,6 +1857,7 @@ function harvest(value, out, node, ctx){
     if(value.type === 'task_result' && value.payload.result) harvest(value.payload.result, out, value.payload.name || node, ctx);
     return;
   }
+  if(expandOpenAIItem(value, out, node, ctx)) return;
   var lc = unwrapLc(value);
   if(lc){ expandMessage(lc, node, out, ctx); return; }
   if(isMessageObj(value)){ expandMessage(value, node, out, ctx); return; }
@@ -1855,6 +1870,140 @@ function harvest(value, out, node, ctx){
     if(k !== 'messages' && !Array.isArray(v) && !isMessageObj(v) && v.messages) nextNode = k;
     harvest(v, out, nextNode, ctx);
   });
+}
+
+/* =======================================================================
+   OpenAI Agents SDK / Responses API items
+   One run prints three ways: plain dicts (result.to_input_list()), Response* objects
+   (result.raw_responses, the raw stream) and *Item wrappers holding a raw_item plus the
+   agent (result.new_items, run-item stream events). All of them reduce to the same items:
+   function_call, function_call_output, message, reasoning, and hosted-tool calls.
+   ======================================================================= */
+var OAI_CALL_TYPES = /^(function_call|custom_tool_call|computer_call|web_search_call|file_search_call|code_interpreter_call|image_generation_call|local_shell_call|shell_call|apply_patch_call|mcp_call|tool_search_call)$/;
+var OAI_OUTPUT_TYPES = /^(function_call_output|custom_tool_call_output|computer_call_output|local_shell_call_output|shell_call_output|apply_patch_call_output)$/;
+var OAI_WRAPPERS = /^(ToolCallItem|ToolCallOutputItem|MessageOutputItem|ReasoningItem|HandoffCallItem|HandoffOutputItem|ToolApprovalItem|MCPListToolsItem|MCPApprovalRequestItem|MCPApprovalResponseItem)$/;
+
+function oaiAgentName(a){
+  if(!a || typeof a !== 'object') return null;
+  return typeof a.name === 'string' ? a.name : null;
+}
+// Items from one model response arrive one per line; keep adding to the same AI turn until
+// something else (a tool result, a user turn) has been emitted in between.
+function oaiTurn(out, ctx, node, name){
+  if(ctx._oaiTurn && out[out.length - 1] === ctx._oaiTurn) return ctx._oaiTurn;
+  var m = mkMsg({ type: 'ModelResponse', kind: 'ai', node: node, name: name || ctx._oaiAgent || null,
+                  framework: ctx.framework || 'openai-agents' });
+  out.push(m);
+  ctx._oaiTurn = m;
+  return m;
+}
+// One Responses item -> calls/text on the current AI turn, or a tool-result message.
+// Returns false for items it does not own (user/system messages go the generic way).
+function oaiItem(it, out, ctx, node, name, turn){
+  if(!it || typeof it !== 'object') return false;
+  var t = String(it.type || '').toLowerCase();
+  if(OAI_CALL_TYPES.test(t)){
+    var m = turn || oaiTurn(out, ctx, node, name);
+    var callId = pick(it, 'call_id', 'id') || null;
+    var tool = pick(it, 'name') || (t === 'function_call' ? '(unnamed)' : t.replace(/_call$/, ''));
+    var args = pick(it, 'arguments', 'input', 'action', 'queries', 'code');
+    m.tool_calls.push({ id: callId, name: tool, args: args === undefined ? null : args, invalid: false });
+    if(callId) (ctx._oaiNames = ctx._oaiNames || {})[callId] = tool;
+    finishMsg(m);
+    // hosted tools (MCP, code interpreter, ...) carry their result in the same item
+    var res = pick(it, 'output', 'outputs', 'results', 'error');
+    if(res !== undefined && t !== 'function_call' && t !== 'custom_tool_call'){
+      out.push(finishMsg(mkMsg({ type: 'ToolResult', kind: 'tool', node: node, name: tool,
+        content: asText(res), tool_call_id: callId, status: it.error ? 'error' : null,
+        framework: ctx.framework || 'openai-agents', raw: it })));
+    }
+    return true;
+  }
+  if(OAI_OUTPUT_TYPES.test(t)){
+    var cid = pick(it, 'call_id', 'id') || null;
+    out.push(finishMsg(mkMsg({ type: 'ToolResult', kind: 'tool', node: node,
+      name: (cid && ctx._oaiNames && ctx._oaiNames[cid]) || name || null,
+      content: asText(pick(it, 'output', 'content')), tool_call_id: cid,
+      status: String(it.status || '') === 'failed' ? 'error' : null,
+      framework: ctx.framework || 'openai-agents', raw: it })));
+    return true;
+  }
+  if(t === 'message' && roleToKind(it.role) === 'ai'){
+    var mm = turn || oaiTurn(out, ctx, node, name);
+    if(!mm.id && typeof it.id === 'string') mm.id = it.id;
+    absorbParts(Array.isArray(it.content) ? it.content : [it.content], mm, out, ctx);
+    finishMsg(mm);
+    // text usually ends a response (the answer). Only a preamble marked phase='commentary' is
+    // followed by tool calls from the same response, so close the turn otherwise; without this
+    // the next run's first calls in an appended log would join this run's answer
+    if(!turn && it.phase !== 'commentary') ctx._oaiTurn = null;
+    return true;
+  }
+  if(t === 'reasoning'){
+    var parts = [].concat(it.summary || [], it.content || []);
+    var tx = parts.map(function(p){ return p && typeof p === 'object' ? asText(pick(p, 'text')) : asText(p); })
+                  .filter(Boolean).join('\n');
+    if(tx){
+      var rm = turn || oaiTurn(out, ctx, node, name);
+      rm.reasoning += (rm.reasoning ? '\n' : '') + tx;
+      finishMsg(rm);
+    }
+    return true;
+  }
+  return false;
+}
+// a whole model response: ModelResponse(output=[...], usage=...) or Response(output=[...])
+function oaiResponse(resp, out, ctx, node){
+  var m = mkMsg({ type: 'ModelResponse', kind: 'ai', node: node, name: ctx._oaiAgent || null,
+    id: pick(resp, 'response_id', 'id') || null, model: typeof resp.model === 'string' ? resp.model : null,
+    usage: readUsage(resp, null), framework: ctx.framework || 'openai-agents', raw: resp });
+  var at = out.length;
+  out.push(m);
+  ctx._oaiTurn = m;
+  (resp.output || []).forEach(function(it){ oaiItem(it, out, ctx, node, null, m); });
+  ctx._oaiTurn = null;                    // the next response is a new turn, even back to back
+  if(!m.content && !m.tool_calls.length && !m.reasoning && !m.usage) out.splice(at, 1);
+  else finishMsg(m);
+}
+function expandOpenAIItem(v, out, node, ctx){
+  if(!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  var tag = typeof v.__type === 'string' ? v.__type : '';
+  if(tag === 'AgentUpdatedStreamEvent'){
+    ctx._oaiAgent = oaiAgentName(v.new_agent) || ctx._oaiAgent;
+    ctx._oaiTurn = null;                  // a new run or a handoff: the next items start a new turn
+    return true;
+  }
+  if(tag === 'RawResponsesStreamEvent' || v.type === 'raw_response_event'){
+    var d = v.data || {};
+    // response.completed holds the whole turn with usage; deltas and the rest only repeat it
+    if((d.__type === 'ResponseCompletedEvent' || d.type === 'response.completed') && d.response){
+      ctx._oaiCompleted = true;
+      oaiResponse(d.response, out, ctx, node);
+    }
+    return true;
+  }
+  if(tag === 'RunItemStreamEvent' || (v.type === 'run_item_stream_event' && v.item)){
+    var item = v.item || {};
+    // with response.completed events in the log the model's side is already in; only take results
+    if(ctx._oaiCompleted && /^(ToolCallItem|MessageOutputItem|ReasoningItem|HandoffCallItem)$/.test(item.__type || '')) return true;
+    return expandOpenAIItem(item, out, node, ctx) || true;
+  }
+  if(OAI_WRAPPERS.test(tag) && v.raw_item !== undefined){
+    var who = oaiAgentName(v.agent) || oaiAgentName(v.source_agent);
+    if(who) ctx._oaiAgent = who;
+    if(!oaiItem(v.raw_item, out, ctx, node, who, null)) harvest(v.raw_item, out, node, ctx);
+    return true;
+  }
+  if((tag === 'ModelResponse' || tag === 'Response' || (!tag && v.object === 'response')) &&
+     Array.isArray(v.output) && v.parts === undefined){
+    oaiResponse(v, out, ctx, node);
+    return true;
+  }
+  // a bare item: a dict from to_input_list() or a Response*/Mcp* object
+  if((!tag || /^(Response|Mcp|LocalShell|ImageGeneration)/.test(tag)) && typeof v.type === 'string'){
+    return oaiItem(v, out, ctx, node, null, null);
+  }
+  return false;
 }
 
 // Recover individual messages from text we could not parse as a whole.
@@ -2275,15 +2424,15 @@ function ndjsonLines(text){
 /*<<<VERIFIED_START>>>*/
 // generated by tools/update_compat.py from tests/fixtures/real/*/manifest.json - do not edit
 var ADAPTER_VERIFIED = {
-  "autogen-console": "Microsoft AutoGen (autogen-agentchat 0.7.5) - real captures, 2026-10-09",
-  "crewai-console": "CrewAI (crewai 1.15.26) - real captures, 2026-10-09",
-  "dict-stream": "LangGraph / Deep Agents (deepagents 0.7.23) - real captures, 2026-10-09",
-  "json": "Pydantic AI (pydantic-ai-slim 2.54.0) - real captures, 2026-10-09",
-  "langgraph-stream": "LangGraph / Deep Agents (deepagents 0.7.23) - real captures, 2026-10-09",
-  "ndjson-events": "Claude Agent SDK (claude-agent-sdk 0.2.165), Google ADK (google-adk 2.11.0) - real captures, 2026-10-09",
-  "pydantic-str": "Microsoft AutoGen (autogen-agentchat 0.7.5), Google ADK (google-adk 2.11.0) - real captures, 2026-10-09",
-  "python-literal": "LangGraph / Deep Agents (deepagents 0.7.23), Pydantic AI (pydantic-ai-slim 2.54.0) - real captures, 2026-10-09",
-  "repr-stream": "Claude Agent SDK (claude-agent-sdk 0.2.165), Google ADK (google-adk 2.11.0), Pydantic AI (pydantic-ai-slim 2.54.0) - real captures, 2026-10-09"
+  "autogen-console": "Microsoft AutoGen (autogen-agentchat 0.7.5) - real captures, 2026-12-10",
+  "crewai-console": "CrewAI (crewai 1.15.51), CrewAI (crewai 1.15.26) - real captures, 2026-12-10",
+  "dict-stream": "LangGraph / Deep Agents (deepagents 0.7.48), LangGraph / Deep Agents (deepagents 0.7.23) - real captures, 2026-12-10",
+  "json": "OpenAI Agents SDK (openai-agents 0.27.0), Pydantic AI (pydantic-ai-slim 2.80.0), Pydantic AI (pydantic-ai-slim 2.54.0) - real captures, 2026-12-10",
+  "langgraph-stream": "LangGraph / Deep Agents (deepagents 0.7.48), LangGraph / Deep Agents (deepagents 0.7.23) - real captures, 2026-12-10",
+  "ndjson-events": "Claude Agent SDK (claude-agent-sdk 0.2.190), Claude Agent SDK (claude-agent-sdk 0.2.165), Google ADK (google-adk 2.16.0), Google ADK (google-adk 2.11.0) - real captures, 2026-12-10",
+  "pydantic-str": "Microsoft AutoGen (autogen-agentchat 0.7.5), Google ADK (google-adk 2.16.0), Google ADK (google-adk 2.11.0) - real captures, 2026-12-10",
+  "python-literal": "LangGraph / Deep Agents (deepagents 0.7.48), LangGraph / Deep Agents (deepagents 0.7.23), OpenAI Agents SDK (openai-agents 0.27.0), Pydantic AI (pydantic-ai-slim 2.80.0), Pydantic AI (pydantic-ai-slim 2.54.0) - real captures, 2026-12-10",
+  "repr-stream": "Claude Agent SDK (claude-agent-sdk 0.2.190), Claude Agent SDK (claude-agent-sdk 0.2.165), Google ADK (google-adk 2.16.0), Google ADK (google-adk 2.11.0), OpenAI Agents SDK (openai-agents 0.27.0), Pydantic AI (pydantic-ai-slim 2.80.0), Pydantic AI (pydantic-ai-slim 2.54.0) - real captures, 2026-12-10"
 };
 /*<<<VERIFIED_END>>>*/
 
@@ -2415,7 +2564,7 @@ var ADAPTERS = [
   },
   {
     name: 'json',
-    label: 'JSON — messages / chat / AI SDK steps',
+    label: 'JSON — messages / chat / OpenAI Agents items / AI SDK steps',
     frameworks: 'any',
     detect: function(text){
       var v = tryJson(text.trim());
@@ -2435,7 +2584,7 @@ var ADAPTERS = [
   {
     name: 'python-literal',
     label: 'Python state dict / message list',
-    frameworks: 'langchain, google-adk, autogen, pydantic-ai, claude-agent-sdk',
+    frameworks: 'langchain, google-adk, autogen, pydantic-ai, claude-agent-sdk, openai-agents',
     detect: function(text){
       var t = text.trim();
       if(!t || '{[('.indexOf(t.charAt(0)) === -1) return 0;
@@ -2495,8 +2644,8 @@ var ADAPTERS = [
   },
   {
     name: 'repr-stream',
-    label: 'Object reprs — Google ADK / LlamaIndex / Semantic Kernel',
-    frameworks: 'google-adk, llamaindex, semantic-kernel, claude-agent-sdk, autogen, pydantic-ai',
+    label: 'Object reprs — Google ADK / OpenAI Agents / LlamaIndex / Semantic Kernel',
+    frameworks: 'google-adk, llamaindex, semantic-kernel, claude-agent-sdk, autogen, pydantic-ai, openai-agents',
     detect: function(text){
       var n = countMatches(text, /(?:^|\n)\s*[A-Z][A-Za-z0-9_]*\s*\(/g);
       if(n < 2) return 0;
@@ -3250,6 +3399,7 @@ function setView(v){
   });
   $('#rail').classList.toggle('hide', !(v === 'timeline' || v === 'overview'));
   window.scrollTo({ top: 0, behavior: 'auto' });
+  tabsHint();
 }
 
 function render(parsed){
@@ -3699,6 +3849,10 @@ function updateCost(){
       if(sub) sub.textContent = 'enter model prices below to estimate';
     }
   }
+
+  // panel header hint: only ask for prices while none are entered
+  $('#tokHint').textContent = r.priced ? 'this run: ' + (r.unpriced.length ? '≥ ' : '') + fmtUsd(r.total) + ' at your prices'
+    : s.costUsd ? 'the run reported ' + fmtUsd(s.costUsd) : 'enter model prices below to see what this run cost';
 
   var note = $('#costNote');
   if(!r.priced){
@@ -4580,6 +4734,13 @@ $('#btnClear').addEventListener('click', function(){
   ['#btnInput', '#btnCopySummary', '#btnExport', '#btnPrint'].forEach(function(sel){ $(sel).hidden = true; });
   $('#inputPanel').hidden = false; $('#src').focus();
 });
+// phones: fade the tab strip's right edge while more tabs are scrolled out of view
+function tabsHint(){
+  var t = $('#tabs');
+  t.classList.toggle('more', t.scrollLeft + t.clientWidth < t.scrollWidth - 2);
+}
+$('#tabs').addEventListener('scroll', tabsHint, { passive: true });
+window.addEventListener('resize', tabsHint);
 // sticky bars sit just under the top bar, whose height changes when it wraps onto two rows
 if(window.ResizeObserver) new ResizeObserver(function(){
   document.documentElement.style.setProperty('--toph', $('header.top').offsetHeight + 'px');
@@ -4760,6 +4921,7 @@ var SAMPLES = {
   autogen: "---------- TextMessage (user) ----------\nCompare the weather in Paris and Lagos, then tell me which is warmer.\n---------- ToolCallRequestEvent (weather_agent) ----------\n[FunctionCall(id='call_a1', arguments='{\"city\":\"Paris\"}', name='get_weather'), FunctionCall(id='call_a2', arguments='{\"city\":\"Lagos\"}', name='get_weather')]\n---------- ToolCallExecutionEvent (weather_agent) ----------\n[FunctionExecutionResult(content='Paris: 18C, light rain', call_id='call_a1', is_error=False), FunctionExecutionResult(content='Lagos: 31C, humid', call_id='call_a2', is_error=False)]\n---------- TextMessage (weather_agent) ----------\nLagos is warmer: 31C and humid, versus 18C with light rain in Paris.\n---------- TextMessage (critic) ----------\nThe comparison is correct and the units are consistent. APPROVE\n---------- Stop Reason ----------\nText 'APPROVE' mentioned",
   adk: "Event(author='user', content=Content(parts=[Part(text='Book a table for two in Lisbon on Friday')], role='user'), id='ev_1', invocation_id='inv_9')\nEvent(author='booking_agent', content=Content(parts=[Part(text='Checking availability.'), Part(function_call=FunctionCall(id='fc_1', name='find_restaurants', args={'city': 'Lisbon', 'party_size': 2, 'day': 'Friday'}))], role='model'), id='ev_2', usage_metadata={'prompt_token_count': 1180, 'candidates_token_count': 42, 'cached_content_token_count': 1024})\nEvent(author='booking_agent', content=Content(parts=[Part(function_response=FunctionResponse(id='fc_1', name='find_restaurants', response={'results': [{'name': 'Taberna do Mar', 'slot': '19:30'}, {'name': 'Cervejaria Ramiro', 'slot': '21:00'}]}))], role='user'), id='ev_3', actions=EventActions(state_delta={'candidate_count': 2, 'city': 'Lisbon'}))\nEvent(author='booking_agent', content=Content(parts=[Part(function_call=FunctionCall(id='fc_2', name='reserve', args={'restaurant': 'Taberna do Mar', 'time': '19:30'}))], role='model'), id='ev_4', usage_metadata={'prompt_token_count': 1420, 'candidates_token_count': 28})\nEvent(author='booking_agent', content=Content(parts=[Part(function_response=FunctionResponse(id='fc_2', name='reserve', response={'error': 'no availability at 19:30'}))], role='user'), id='ev_5')\nEvent(author='booking_agent', content=Content(parts=[Part(text='19:30 was taken, so I booked Cervejaria Ramiro at 21:00 for two.')], role='model'), id='ev_6', turn_complete=True, usage_metadata={'prompt_token_count': 1610, 'candidates_token_count': 33})",
   react: "> Entering new AgentExecutor chain...\nThought: I need this quarter's revenue before I can compute growth.\nAction: sql_query\nAction Input: \"SELECT SUM(amount) FROM orders WHERE quarter = '2026Q2'\"\nObservation: 4821903.55\nThought: Now I need the same figure for the previous quarter.\nAction: sql_query\nAction Input: \"SELECT SUM(amount) FROM orders WHERE quarter = '2026Q1'\"\nObservation: 4102776.10\nThought: Growth is (4821903.55 - 4102776.10) / 4102776.10 = 17.5%. I now know the final answer.\nFinal Answer: Revenue grew 17.5% quarter over quarter, from $4.10M in Q1 to $4.82M in Q2 2026.\n> Finished chain.",
+  openai: "[{'content': \"What's the weather in Paris and in Atlantis? Answer in one line.\", 'role': 'user'}, {'arguments': '{\"city\": \"Paris\"}', 'call_id': 'call_paris', 'name': 'get_weather', 'type': 'function_call', 'id': 'fc_call_paris', 'status': 'completed'}, {'arguments': '{\"city\": \"Atlantis\"}', 'call_id': 'call_atlantis', 'name': 'get_weather', 'type': 'function_call', 'id': 'fc_call_atlantis', 'status': 'completed'}, {'call_id': 'call_paris', 'output': '{\"city\": \"Paris\", \"temp_c\": 18, \"conditions\": \"light rain\"}', 'type': 'function_call_output'}, {'call_id': 'call_atlantis', 'output': '{\"error\": \"no weather station found for Atlantis\"}', 'type': 'function_call_output'}, {'id': 'msg_final', 'content': [{'annotations': [], 'text': 'Paris is 18C with light rain; there is no weather data for Atlantis.', 'type': 'output_text'}], 'role': 'assistant', 'status': 'completed', 'type': 'message'}]",
   pydantic: "[ModelRequest(parts=[SystemPromptPart(content='You are a careful research assistant. Cite sources.'), UserPromptPart(content='How many moons does Neptune have, and when was the most recent one confirmed?')]), ModelResponse(parts=[ThinkingPart(content='This count changes as new moons are confirmed, so I should look it up rather than answer from memory.'), ToolCallPart(tool_name='search_astronomy_db', args={'body': 'Neptune', 'field': 'moons'}, tool_call_id='pc_1')], model_name='gpt-5.1', usage=Usage(requests=1, request_tokens=880, response_tokens=64)), ModelRequest(parts=[ToolReturnPart(tool_name='search_astronomy_db', content={'count': 16, 'latest': 'S/2021 N 1', 'confirmed': '2024-02-23'}, tool_call_id='pc_1')]), ModelResponse(parts=[TextPart(content='Neptune has 16 confirmed moons. The most recent, S/2021 N 1, was confirmed on 23 February 2024.')], model_name='gpt-5.1', usage=Usage(requests=1, request_tokens=1040, response_tokens=41))]"
 };
 

@@ -63,14 +63,15 @@ Logs up to tens of megabytes are fine. Big logs are parsed in a background threa
 
 The format is detected automatically. You can override it from the **read as** menu.
 
-| Framework | How to get a log to paste | Tested versions (as of 2026-10-09) |
+| Framework | How to get a log to paste | Tested versions (as of 2026-12-10) |
 |---|---|---|
-| LangGraph / LangChain / Deep Agents | `graph.invoke(inputs, debug=True)`, or print chunks from `graph.stream(...)` in any `stream_mode` | langgraph 1.2.14, langchain 1.4.4, langchain-core 1.6.9, deepagents 0.7.23 (7 print styles) |
-| Claude Agent SDK | `claude -p "..." --output-format stream-json --verbose`, or `print(message)` for each SDK message | claude-agent-sdk 0.2.165 (2 print styles) |
-| CrewAI | `Crew(..., verbose=True)` (both the 1.x panels and the older `# Agent:` markers) | crewai 1.15.26 (plain and coloured) |
+| LangGraph / LangChain / Deep Agents | `graph.invoke(inputs, debug=True)`, or print chunks from `graph.stream(...)` in any `stream_mode` | langgraph 1.3.1, langchain 1.5.3, langchain-core 1.9.3, deepagents 0.7.48 (7 print styles) |
+| Claude Agent SDK | `claude -p "..." --output-format stream-json --verbose`, or `print(message)` for each SDK message | claude-agent-sdk 0.2.190 (2 print styles) |
+| CrewAI | `Crew(..., verbose=True)` (both the 1.x panels and the older `# Agent:` markers) | crewai 1.15.51 (plain and coloured) |
 | Microsoft AutoGen | `await Console(team.run_stream(task=...))`, or `print()` each message or the `TaskResult` | autogen-agentchat 0.7.5 (3 print styles) |
-| Google ADK | `print(event)` for each event from `runner.run_async(...)`, `repr(event)`, or `event.model_dump_json()` | google-adk 2.11.0 (4 print styles) |
-| Pydantic AI | `print(result.all_messages())` or `result.all_messages_json()` | pydantic-ai-slim 2.54.0 (3 print styles) |
+| Google ADK | `print(event)` for each event from `runner.run_async(...)`, `repr(event)`, or `event.model_dump_json()` | google-adk 2.16.0 (4 print styles) |
+| Pydantic AI | `print(result.all_messages())` or `result.all_messages_json()` | pydantic-ai-slim 2.80.0 (3 print styles) |
+| OpenAI Agents SDK | `print(result.to_input_list())`, `print(event)` for each event from `Runner.run_streamed(...).stream_events()`, or `print(result.raw_responses)` for token counts | openai-agents 0.27.0 (6 print styles) |
 | LlamaIndex, Semantic Kernel, Vercel AI SDK, smolagents, Strands, OpenAI-style chat JSON | print the events, message history or result | from documented formats, not yet pinned to a version |
 
 "Tested versions" means a real agent was built on that framework (driven by a scripted fake model, so no API key is needed), its output was printed the way developers print it, and the result is checked on every change. Every one of those logs is also replicated into files holding 500 runs, and the counts must stay exact. Older versions usually work too, because the parser recognises both old and new field names. [COMPATIBILITY.md](COMPATIBILITY.md) has the full list.
@@ -80,7 +81,7 @@ The format is detected automatically. You can override it from the **read as** m
 Agent frameworks change their log formats often. Spotting a change is automated; the fix is done by hand.
 
 1. **Weekly check (automated).** Every Monday, the `compat` workflow installs the latest release of each framework, runs the same scripted agents, and checks that StateReel still reads them correctly. You can also start it any time from **Actions → compat → Run workflow**.
-2. **Alert (automated).** If a check fails, GitHub opens an issue listing the framework versions tested and the failing checks, for example the log file and the count that no longer matches. Inside the app, **State & diagnostics** also lists any message types it didn't recognise, which usually points straight at the new format.
+2. **Alert (automated).** If a check fails, GitHub opens an issue listing the framework versions tested and what went wrong: the log file and the count that no longer matches, a capture script that crashed, or a framework pip couldn't install at its latest release because of a dependency clash. The issue closes itself once a later run passes. Inside the app, **State & diagnostics** also lists any message types it didn't recognise, which usually points straight at the new format.
 3. **Fix (manual).** A maintainer adds the new type or field name to the parser, usually a one-line rule, and commits the new capture next to the old one, so both versions stay supported. `tools/update_compat.py` then regenerates `COMPATIBILITY.md`, and the version table above is updated by hand.
 
 **Planned, not built yet:** an opt-in "check for updates" notice in the app telling you when a newer StateReel supports more framework versions. The app makes no network requests today, so this would only ever run if you turn it on.

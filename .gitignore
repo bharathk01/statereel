@@ -3,6 +3,7 @@ backups/
 .claude/
 .python-version
 .private-patterns
+CLAUDE.md
 __pycache__/
 *.pyc
 node_modules/

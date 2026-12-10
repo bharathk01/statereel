@@ -121,6 +121,28 @@ F['openai-chat'] = JSON.stringify({messages:[
   {role:'assistant',content:'That id does not exist.'}
 ]});
 
+// ---------- OpenAI Agents SDK: to_input_list() with a preamble, a handoff, a raising tool, MCP ----------
+F['openai-agents-items'] = JSON.stringify([
+  {role:'user',content:'Why was I charged twice?'},
+  {type:'reasoning',id:'rs_1',summary:[{type:'summary_text',text:'Billing question, hand off.'}]},
+  {type:'message',id:'msg_pre',role:'assistant',phase:'commentary',content:[{type:'output_text',text:'Let me pass you to billing.',annotations:[]}]},
+  {type:'function_call',id:'fc_1',call_id:'call_h',name:'transfer_to_billing_agent',arguments:'{}'},
+  {type:'function_call_output',call_id:'call_h',output:'{"assistant": "Billing agent"}'},
+  {type:'function_call',id:'fc_2',call_id:'call_inv',name:'lookup_invoice',arguments:'{"id": 42}'},
+  {type:'function_call_output',call_id:'call_inv',output:'An error occurred while running the tool.'},
+  {type:'mcp_call',id:'mcp_1',name:'refund_status',server_label:'payments',arguments:'{"id": 42}',output:'{"refunded": true}'},
+  {type:'message',id:'msg_final',role:'assistant',phase:'final_answer',content:[{type:'output_text',text:'The duplicate charge was refunded.',annotations:[]}]}
+], null, 2);
+// ---------- OpenAI Agents SDK: raw_responses reprs carry usage with nested details ----------
+F['openai-agents-usage'] =
+  "ModelResponse(output=[ResponseReasoningItem(id='rs_1', summary=[Summary(text='Need the forecast.', type='summary_text')], type='reasoning'), " +
+  "ResponseFunctionToolCall(arguments='{\"city\": \"Oslo\"}', call_id='call_o', name='forecast', type='function_call', id='fc_o', status='completed')], " +
+  "usage=Usage(requests=1, input_tokens=900, input_tokens_details=InputTokensDetails(cached_tokens=600), output_tokens=120, " +
+  "output_tokens_details=OutputTokensDetails(reasoning_tokens=80), total_tokens=1020), response_id='resp_a')" + NL +
+  "ModelResponse(output=[ResponseOutputMessage(id='msg_b', content=[ResponseOutputText(annotations=[], text='Snow tomorrow.', type='output_text')], " +
+  "role='assistant', status='completed', type='message', phase=None)], usage=Usage(requests=1, input_tokens=1000, " +
+  "input_tokens_details=InputTokensDetails(cached_tokens=900), output_tokens=10, total_tokens=1010), response_id='resp_b')";
+
 // CrewAI colours every marker via ColoredText, so the real console output arrives
 // wrapped in ANSI escapes. Same content, escaped - must parse identically.
 const E = String.fromCharCode(27);
@@ -244,6 +266,24 @@ assert(R['crewai-ansi'].messages.length === R['crewai'].messages.length,
   'crewai(ansi): same message count as the uncoloured trace (' + R['crewai-ansi'].messages.length + ')');
 assert(R['crewai-ansi'].messages[1].tool_calls.length === 1, 'crewai(ansi): tool call still parsed through the colour codes');
 assert(R['crewai-ansi'].stats.toolCalls === R['crewai'].stats.toolCalls, 'crewai(ansi): identical tool count');
+
+// OpenAI Agents SDK items
+const oa = R['openai-agents-items'];
+const oaAi = oa.messages.filter(m => m.kind === 'ai');
+assert(oa.stats.toolCalls === 3, 'openai agents: handoff, function and MCP calls counted (got ' + oa.stats.toolCalls + ')');
+assert(oaAi[0].reasoning.indexOf('hand off') > -1 && oaAi[0].content.indexOf('pass you to billing') > -1 &&
+       oaAi[0].tool_calls.length === 1, 'openai agents: reasoning + commentary preamble + handoff call form one turn');
+assert(oa.stats.toolErrors === 1, 'openai agents: the SDK default "An error occurred while running the tool." is a failure');
+assert(oa.messages.some(m => m.kind === 'tool' && m.name === 'refund_status' && /refunded/.test(m.content)),
+       'openai agents: hosted MCP call carries its own result');
+assert(oa.messages.every(m => !m.tool_calls.length || m.tool_calls.every(t => t.result)), 'openai agents: every call paired');
+assert(oa.messages.filter(m => m.kind === 'tool' && m.name === 'lookup_invoice').length === 1, 'openai agents: result named from its call');
+assert(!(oa.diag.unknownTypes || []).length, 'openai agents: no unrecognised types');
+const ou = R['openai-agents-usage'];
+assert(ou.stats.llmCalls === 2 && ou.stats.inTokens === 1900 && ou.stats.outTokens === 130, 'openai agents usage: 2 calls, 1900 in / 130 out');
+assert(ou.stats.cacheRead === 1500, 'openai agents usage: cached tokens read from input_tokens_details (got ' + ou.stats.cacheRead + ')');
+assert(ou.messages[0].reasoningTokens === 80, 'openai agents usage: reasoning tokens read from output_tokens_details');
+assert(ou.messages[0].reasoning === 'Need the forecast.', 'openai agents usage: reasoning summary kept');
 
 // insights still work on a non-LangGraph run
 const I = api.buildInsights(R['claude-agent-sdk-ndjson']);

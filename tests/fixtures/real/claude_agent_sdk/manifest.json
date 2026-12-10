@@ -2,10 +2,10 @@
   "key": "claude_agent_sdk",
   "framework": "Claude Agent SDK",
   "versions": {
-    "claude-agent-sdk": "0.2.165"
+    "claude-agent-sdk": "0.2.190"
   },
-  "python": "3.12.10",
-  "captured_at": "2026-10-09",
+  "python": "3.12.13",
+  "captured_at": "2026-12-10",
   "generator": "tools/capture/claude_agent_sdk_capture.py (CLI records through the SDK's parser; --live for a real session)",
   "fixtures": {
     "stream_json.log": {

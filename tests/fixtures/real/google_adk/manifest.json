@@ -2,11 +2,11 @@
   "key": "google_adk",
   "framework": "Google ADK",
   "versions": {
-    "google-adk": "2.11.0",
-    "google-genai": "2.29.0"
+    "google-adk": "2.16.0",
+    "google-genai": "3.9.0"
   },
-  "python": "3.12.10",
-  "captured_at": "2026-10-09",
+  "python": "3.12.13",
+  "captured_at": "2026-12-10",
   "generator": "tools/capture/google_adk_capture.py (scripted BaseLlm, no API key)",
   "fixtures": {
     "print_event.log": {

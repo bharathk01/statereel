@@ -19,13 +19,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # CrewAI gets its own job: its pins clash with Google ADK's
+          # CrewAI and Google ADK get their own jobs: their pins clash with the others' (ADK's
+          # google-genai range vs deepagents' langchain-google-genai), and pip then quietly
+          # installs an old release instead of failing
           - group: main
-            packages: langgraph langchain langchain-core deepagents pydantic-ai-slim autogen-agentchat autogen-ext google-adk claude-agent-sdk
-            scripts: langgraph_deepagents pydantic_ai_capture autogen_capture google_adk_capture claude_agent_sdk_capture
+            packages: langgraph langchain langchain-core deepagents pydantic-ai-slim autogen-agentchat autogen-ext claude-agent-sdk
+            scripts: langgraph_deepagents pydantic_ai_capture autogen_capture claude_agent_sdk_capture
+          - group: google-adk
+            packages: google-adk
+            scripts: google_adk_capture
           - group: crewai
             packages: crewai
             scripts: crewai_capture
+          - group: openai
+            packages: openai-agents
+            scripts: openai_agents_capture
     name: latest ${{ matrix.group }}
     steps:
       - uses: actions/checkout@v7
@@ -39,15 +47,39 @@ jobs:
           python-version: "3.12"
 
       - name: Install the latest framework releases
-        run: pip install --upgrade ${{ matrix.packages }}
-
-      - name: Re-capture real output
         shell: bash
         run: |
+          pip install --upgrade ${{ matrix.packages }}
+          # record what was actually installed; the committed manifests still hold last time's versions
+          pkgs=$(echo "${{ matrix.packages }}" | sed 's/[-_]/[-_]/g' | tr ' ' '|')
+          python -m pip list --format=freeze | grep -iE "^($pkgs)==" | tr '\n' ' ' > versions.txt || true
+          # a dependency clash makes pip fall back to an old release without erroring; catch that here
+          if ! python tools/check_latest.py ${{ matrix.packages }} > latest-check.md; then
+            cat latest-check.md; cat latest-check.md >> capture-errors.md; python -m pip check || true
+            exit 1
+          fi
+          cat latest-check.md
+
+      - name: Re-capture real output
+        # still runs when the install fell behind, so the other frameworks in the job get checked
+        if: success() || failure()
+        shell: bash
+        run: |
+          # run every script even if one crashes, so one broken framework doesn't hide the rest
           cd tools/capture
-          for s in ${{ matrix.scripts }}; do python "$s.py"; done
+          rc=0
+          for s in ${{ matrix.scripts }}; do
+            if ! python "$s.py" > "../../capture-$s.log" 2>&1; then
+              rc=1
+              { echo "### $s.py crashed"; echo '```'; tail -n 25 "../../capture-$s.log"; echo '```'; } >> ../../capture-errors.md
+            fi
+            cat "../../capture-$s.log"
+          done
+          exit $rc
 
       - name: Check the viewer still reads every print style, at scale too
+        # still runs after a capture crash: the frameworks that did capture are worth checking
+        if: success() || failure()
         shell: bash
         run: |
           node tests/real.test.js | tee real-test.txt
@@ -61,20 +93,40 @@ jobs:
           path: |
             tests/fixtures/real/
             real-test.txt
+            capture-*.log
+            capture-errors.md
+            versions.txt
           if-no-files-found: ignore
 
-      - name: Open an issue (once) when the latest releases break parsing
+      - name: Open an issue (once) when the latest releases break capture or parsing
         if: failure()
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # no -e here: a missing file or an empty grep must not stop the alert from going out
+          set +e +o pipefail
           title="Compatibility (${{ matrix.group }}): latest framework releases no longer parse cleanly"
           if gh issue list --state open --search "$title in:title" --json number --jq '.[0].number' | grep -q .; then
             echo "issue already open"; exit 0
           fi
-          versions=$(python -c "import json,glob;print('; '.join(json.load(open(f))['framework']+': '+', '.join(k+' '+v for k,v in json.load(open(f))['versions'].items()) for f in sorted(glob.glob('tests/fixtures/real/*/manifest.json'))))" 2>/dev/null || echo "capture step failed")
-          fails=$(grep '^FAIL' real-test.txt 2>/dev/null | head -40)
-          printf 'Weekly compat run (%s) failed.\n\nVersions: %s\n\n```\n%s\n```\n\nRun and captured logs: %s/%s/actions/runs/%s\n' \
-            "${{ matrix.group }}" "$versions" "${fails:-see the workflow log}" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > body.md
+          versions=$(cat versions.txt 2>/dev/null); fails=$(grep '^FAIL' real-test.txt 2>/dev/null | head -40)
+          {
+            printf 'Weekly compat run (%s) failed.\n\nVersions installed: %s\n\n' "${{ matrix.group }}" "${versions:-unknown, the install step failed}"
+            cat capture-errors.md 2>/dev/null
+            [ -n "$fails" ] && printf '### Parser checks that failed\n```\n%s\n```\n' "$fails"
+            printf '\nRun and captured logs: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > body.md
           gh issue create --title "$title" --body-file body.md
+
+      - name: Close the issue once the latest releases pass again
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Compatibility (${{ matrix.group }}): latest framework releases no longer parse cleanly"
+          n=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then
+            gh issue close "$n" --comment "Passing again with: $(cat versions.txt). Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
