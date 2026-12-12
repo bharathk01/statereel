@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # pinned: Playwright 1.52 (kept for Ubuntu 20.04 dev machines) has no browser build for ubuntu-latest (26.04)
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 

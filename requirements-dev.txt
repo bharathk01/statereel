@@ -1,7 +1,7 @@
 # Developer / CI tooling only. People using StateReel need nothing but a browser.
 
 # Browser end-to-end tests. 1.52 is the last release with Ubuntu 20.04 browser builds and
-# also runs on ubuntu-latest.
+# runs on the ubuntu-24.04 CI runner (it has no browser build for ubuntu-latest, now 26.04).
 playwright==1.52.0
 
 # Real-capture generators (tools/capture/*.py), pinned to the versions recorded in
